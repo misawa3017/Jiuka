@@ -51,3 +51,6 @@ app.*.map.json
 
 # Firebase CLI deploy cache
 .firebase/
+
+# Verification artifacts
+/artifacts/
