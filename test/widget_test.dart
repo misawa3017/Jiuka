@@ -169,4 +169,29 @@ void main() {
     expect(find.text('主揪'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('發布缺人場次無上一頁堆疊時仍顯示返回按鈕並可回首頁', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/create-event',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('首頁')),
+        ),
+        GoRoute(
+          path: '/create-event',
+          builder: (_, _) => const CreateEventScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    expect(find.text('發布缺人場次'), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('首頁'), findsOneWidget);
+  });
 }

@@ -131,6 +131,16 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     }
   }
 
+  void _leavePage() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(
+        widget.groupId.isNotEmpty ? '/group/${widget.groupId}' : '/',
+      );
+    }
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final organizer = context.read<AuthRepository>().currentUser;
@@ -194,7 +204,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             cancelDeadlineHours: _cancelDeadlineHours,
           ),
         );
-        if (mounted) context.pop();
+        if (mounted) _leavePage();
         return;
       }
       final eventId = const Uuid().v4();
@@ -227,7 +237,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       if (_inviteOnly) {
         context.pushReplacement('/event/$eventId');
       } else {
-        context.pop();
+        _leavePage();
       }
     } on FirebaseFunctionsException catch (error) {
       // 後端驗證失敗（例如名額低於正取人數）時，直接顯示伺服器的說明。
@@ -260,7 +270,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         : (_isCreating ? '發布中…' : '發布場次');
 
     return Scaffold(
-      appBar: AppBar(title: Text(_isEditing ? '編輯場次' : '發布缺人場次')),
+      appBar: AppBar(
+        leading: BackButton(onPressed: _leavePage),
+        title: Text(_isEditing ? '編輯場次' : '發布缺人場次'),
+      ),
       bottomNavigationBar: SafeArea(
         child: Container(
           decoration: BoxDecoration(
