@@ -25,7 +25,18 @@ const {
   removedNotice,
   joinRequestNotice,
   joinReviewedNotice,
+  groupInviteNotice,
+  eventInviteNotice,
+  invitationRespondedNotice,
+  eventTitle,
 } = require('./notifications');
+const {
+  InvitationError,
+  validateInvitationInput,
+  validateGroupInvitation,
+  validateEventInvitation,
+  decideEventJoinStatus,
+} = require('./invitations');
 
 initializeApp();
 setGlobalOptions({ region: 'asia-east1', maxInstances: 10 });
@@ -57,7 +68,7 @@ const adminRef = (uid) => db.collection('admins').doc(uid);
  * 發通知：寫入站內通知 users/{uid}/notifications，並推播到該使用者已開啟推播的瀏覽器。
  * 推播失敗不影響站內通知；失效的推播 token 會被清除。
  */
-async function notify(userIds, notice, eventId, { groupId = '' } = {}) {
+async function notify(userIds, notice, eventId, { groupId = '', invitationId = '' } = {}) {
   const recipients = [...new Set(userIds)].filter(Boolean);
   if (recipients.length === 0) return;
   const { type, title, body } = notice;
@@ -71,6 +82,7 @@ async function notify(userIds, notice, eventId, { groupId = '' } = {}) {
         body,
         eventId,
         groupId,
+        invitationId,
         read: false,
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -86,7 +98,11 @@ async function notify(userIds, notice, eventId, { groupId = '' } = {}) {
   if (tokenDocs.length === 0) return;
 
   const project = process.env.GCLOUD_PROJECT;
-  const path = eventId ? `/event/${eventId}` : `/group/${groupId}`;
+  const path = invitationId
+    ? '/invitations'
+    : eventId
+      ? `/event/${eventId}`
+      : `/group/${groupId}`;
   const link = project ? `https://${project}.web.app${path}` : undefined;
   for (let start = 0; start < tokenDocs.length; start += 500) {
     const docs = tokenDocs.slice(start, start + 500);
@@ -497,4 +513,274 @@ exports.openSeasonEventsNow = onCall(async (request) => {
   const seasonRef = db.collection('groups').doc(groupId).collection('seasons').doc(seasonId);
   if (!(await seasonRef.get()).exists) throw new HttpsError('not-found', '找不到季租。');
   return { created: await createSeasonEvents(groupId, seasonRef) };
+});
+
+// 送出球隊或場次邀約給已開放搜尋的球友，並發送站內通知與推播。
+exports.sendInvitation = onCall(async (request) => {
+  const uid = requireGoogleUser(request, 'Google 登入後才能發出邀約。');
+  let input;
+  try {
+    input = validateInvitationInput({
+      type: request.data?.type,
+      targetId: request.data?.targetId,
+      toUserId: request.data?.toUserId,
+      message: request.data?.message,
+      fromUserId: uid,
+    });
+  } catch (error) {
+    if (error instanceof InvitationError) {
+      throw new HttpsError(error.code, error.message);
+    }
+    throw error;
+  }
+
+  const { type, targetId, toUserId, message } = input;
+  const senderRef = db.collection('users').doc(uid);
+  const targetProfileRef = db.collection('publicProfiles').doc(toUserId);
+  const duplicateQuery = db
+    .collection('invitations')
+    .where('type', '==', type)
+    .where('targetId', '==', targetId)
+    .where('toUserId', '==', toUserId)
+    .where('status', '==', 'pending')
+    .limit(1);
+
+  const created = await db.runTransaction(async (transaction) => {
+    const [senderSnap, targetProfileSnap, duplicateSnap] = await Promise.all([
+      transaction.get(senderRef),
+      transaction.get(targetProfileRef),
+      transaction.get(duplicateQuery),
+    ]);
+    if (!targetProfileSnap.exists || targetProfileSnap.data()?.searchable !== true) {
+      throw new HttpsError('failed-precondition', '這位球友目前未開放搜尋與邀約。');
+    }
+    if (!duplicateSnap.empty) {
+      throw new HttpsError('already-exists', '已經邀請過這位球友了，請等待對方回覆。');
+    }
+
+    const fromUserName = (senderSnap.data()?.name || '').trim() || '球友';
+    const toUserName = (targetProfileSnap.data()?.name || '').trim() || '球友';
+
+    let targetTitle = '';
+    let notice;
+    const extraFields = {};
+
+    if (type === 'group') {
+      const groupSnap = await transaction.get(db.collection('groups').doc(targetId));
+      const group = groupSnap.exists ? groupSnap.data() : null;
+      try {
+        validateGroupInvitation(group, { fromUserId: uid, toUserId });
+      } catch (error) {
+        if (error instanceof InvitationError) {
+          throw new HttpsError(error.code, error.message);
+        }
+        throw error;
+      }
+      targetTitle = group.name || '未命名球隊';
+      notice = groupInviteNotice(group, fromUserName, message);
+    } else {
+      const eventRef = db.collection('events').doc(targetId);
+      const [eventSnap, participantSnap, callerAdminSnap] = await Promise.all([
+        transaction.get(eventRef),
+        transaction.get(eventRef.collection('participants').doc(toUserId)),
+        transaction.get(adminRef(uid)),
+      ]);
+      const event = eventSnap.exists ? eventSnap.data() : null;
+      let group = null;
+      if (event?.groupId) {
+        const groupSnap = await transaction.get(db.collection('groups').doc(event.groupId));
+        group = groupSnap.exists ? groupSnap.data() : null;
+      }
+      try {
+        validateEventInvitation(event, {
+          fromUserId: uid,
+          toUserId,
+          isAdmin: callerAdminSnap.exists,
+          group,
+          isAlreadyParticipant: participantSnap.exists,
+          now: new Date(),
+        });
+      } catch (error) {
+        if (error instanceof InvitationError) {
+          throw new HttpsError(error.code, error.message);
+        }
+        throw error;
+      }
+      targetTitle = eventTitle(event);
+      extraFields.eventStartTime = event.startTime;
+      extraFields.eventVenue = event.venue || '';
+      extraFields.eventSport = event.sport || '';
+      notice = eventInviteNotice(event, fromUserName, message);
+    }
+
+    const invitationRef = db.collection('invitations').doc();
+    transaction.set(invitationRef, {
+      type,
+      fromUserId: uid,
+      fromUserName,
+      toUserId,
+      toUserName,
+      targetId,
+      targetTitle,
+      message,
+      status: 'pending',
+      createdAt: FieldValue.serverTimestamp(),
+      respondedAt: null,
+      ...extraFields,
+    });
+    return { invitationId: invitationRef.id, notice };
+  });
+
+  await notify(
+    [toUserId],
+    created.notice,
+    type === 'event' ? targetId : '',
+    {
+      groupId: type === 'group' ? targetId : '',
+      invitationId: created.invitationId,
+    },
+  );
+  return { invitationId: created.invitationId };
+});
+
+// 受邀球友回覆邀約：接受球隊邀約直接入隊；接受場次邀約直接報名（正取或候補）。
+exports.respondInvitation = onCall(async (request) => {
+  const uid = requireGoogleUser(request, 'Google 登入後才能回覆邀約。');
+  const invitationId = requireId(request.data?.invitationId, '邀約編號無效。');
+  const accept = request.data?.accept === true;
+
+  const invitationRef = db.collection('invitations').doc(invitationId);
+  const userRef = db.collection('users').doc(uid);
+
+  const outcome = await db.runTransaction(async (transaction) => {
+    const [invitationSnap, userSnap] = await Promise.all([
+      transaction.get(invitationRef),
+      transaction.get(userRef),
+    ]);
+    if (!invitationSnap.exists) {
+      throw new HttpsError('not-found', '找不到這筆邀約。');
+    }
+    const invitation = invitationSnap.data();
+    if (invitation.toUserId !== uid) {
+      throw new HttpsError('permission-denied', '只有受邀球友可以回覆這筆邀約。');
+    }
+    if (invitation.status !== 'pending') {
+      throw new HttpsError('failed-precondition', '這筆邀約已經處理或已取消。');
+    }
+
+    const responderName = (userSnap.data()?.name || invitation.toUserName || '').trim() || '球友';
+
+    if (!accept) {
+      transaction.update(invitationRef, {
+        status: 'declined',
+        respondedAt: FieldValue.serverTimestamp(),
+      });
+      return {
+        invitation,
+        responderName,
+        result: {
+          accepted: false,
+          type: invitation.type,
+          targetId: invitation.targetId,
+        },
+      };
+    }
+
+    if (invitation.type === 'group') {
+      const groupRef = db.collection('groups').doc(invitation.targetId);
+      const joinRequestRef = groupRef.collection('joinRequests').doc(uid);
+      const [groupSnap, joinRequestSnap] = await Promise.all([
+        transaction.get(groupRef),
+        transaction.get(joinRequestRef),
+      ]);
+      if (!groupSnap.exists) {
+        throw new HttpsError('not-found', '這個球隊已不存在。');
+      }
+      const group = groupSnap.data();
+      const alreadyMember = (group.memberIds || []).includes(uid);
+      if (!alreadyMember) {
+        transaction.update(groupRef, {
+          memberIds: FieldValue.arrayUnion(uid),
+          [`memberNames.${uid}`]: responderName,
+        });
+      }
+      if (joinRequestSnap.exists) {
+        transaction.delete(joinRequestRef);
+      }
+      transaction.update(invitationRef, {
+        status: 'accepted',
+        respondedAt: FieldValue.serverTimestamp(),
+      });
+      return {
+        invitation,
+        responderName,
+        result: {
+          accepted: true,
+          type: 'group',
+          targetId: invitation.targetId,
+          alreadyMember,
+        },
+      };
+    }
+
+    // 場次邀約：直接報名正取或候補（受邀者無需輸入限熟人邀請碼）。
+    const eventRef = db.collection('events').doc(invitation.targetId);
+    const participantRef = eventRef.collection('participants').doc(uid);
+    const [eventSnap, participantSnap] = await Promise.all([
+      transaction.get(eventRef),
+      transaction.get(participantRef),
+    ]);
+    if (!eventSnap.exists) {
+      throw new HttpsError('not-found', '這個場次已不存在。');
+    }
+    const event = eventSnap.data();
+    requireOpen(event, '這個場次已開始、已取消或不開放報名。');
+
+    const alreadyJoined = participantSnap.exists
+      || (event.organizerPlaying && event.organizerId === uid);
+    let participationStatus = participantSnap.exists ? participantSnap.data().status : null;
+
+    if (!alreadyJoined) {
+      participationStatus = decideEventJoinStatus(event);
+      transaction.update(
+        eventRef,
+        participationStatus === 'waitlisted'
+          ? { waitlistCount: (event.waitlistCount ?? 0) + 1 }
+          : { attendeeCount: (event.attendeeCount ?? 0) + 1 },
+      );
+      transaction.set(participantRef, {
+        eventId: invitation.targetId,
+        userId: uid,
+        status: participationStatus,
+        joinedAt: FieldValue.serverTimestamp(),
+        displayName: responderName,
+        guests: 0,
+      });
+    }
+
+    transaction.update(invitationRef, {
+      status: 'accepted',
+      respondedAt: FieldValue.serverTimestamp(),
+    });
+    return {
+      invitation,
+      responderName,
+      result: {
+        accepted: true,
+        type: 'event',
+        targetId: invitation.targetId,
+        participationStatus,
+        alreadyJoined,
+      },
+    };
+  });
+
+  const { invitation, responderName, result } = outcome;
+  await notify(
+    [invitation.fromUserId],
+    invitationRespondedNotice(invitation, responderName, accept),
+    invitation.type === 'event' ? invitation.targetId : '',
+    { groupId: invitation.type === 'group' ? invitation.targetId : '' },
+  );
+  return result;
 });

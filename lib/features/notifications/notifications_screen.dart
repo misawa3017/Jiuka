@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../components/content_width.dart';
 import '../auth/repositories/auth_repository.dart';
+import '../players/repositories/player_repository.dart';
 import 'notification_repository.dart';
 import 'push_service.dart';
 
@@ -17,6 +18,10 @@ IconData _iconFor(String type) => switch (type) {
   'joinRequest' => Icons.person_add_alt,
   'joinApproved' => Icons.group_add_outlined,
   'joinRejected' => Icons.group_off_outlined,
+  'groupInvite' => Icons.group_add_outlined,
+  'eventInvite' => Icons.event_available_outlined,
+  'inviteAccepted' => Icons.check_circle_outline,
+  'inviteDeclined' => Icons.cancel_outlined,
   _ => Icons.notifications_outlined,
 };
 
@@ -76,7 +81,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           .markRead(userId, item.id)
           .catchError((_) {});
     }
-    if (item.eventId.isNotEmpty) {
+    if (item.invitationId.isNotEmpty) {
+      context.push('/invitations');
+    } else if (item.eventId.isNotEmpty) {
       context.push('/event/${item.eventId}');
     } else if (item.groupId.isNotEmpty) {
       context.push('/group/${item.groupId}');
@@ -118,6 +125,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _PushCard(userId: userId),
+                    _PendingInvitationsBanner(userId: userId),
                     const SizedBox(height: 16),
                     if (snapshot.hasError)
                       const Padding(
@@ -271,6 +279,42 @@ class _PushCardState extends State<_PushCard> {
               )
             : null,
       ),
+    );
+  }
+}
+
+class _PendingInvitationsBanner extends StatelessWidget {
+  final String userId;
+  const _PendingInvitationsBanner({required this.userId});
+
+  @override
+  Widget build(BuildContext context) {
+    final PlayerRepository playerRepo;
+    try {
+      playerRepo = context.read<PlayerRepository>();
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return StreamBuilder<int>(
+      stream: playerRepo.watchPendingIncomingCount(userId),
+      builder: (context, snapshot) {
+        final count = snapshot.data ?? 0;
+        if (count == 0) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Card(
+            color: scheme.primaryContainer.withValues(alpha: 0.6),
+            child: ListTile(
+              leading: Icon(Icons.mail_outline, color: scheme.primary),
+              title: Text('你有 $count 則待回覆的邀約'),
+              subtitle: const Text('查看並決定是否加入球隊或報名場次'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/invitations'),
+            ),
+          ),
+        );
+      },
     );
   }
 }

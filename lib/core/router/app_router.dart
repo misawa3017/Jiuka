@@ -16,6 +16,8 @@ import '../../features/events/screens/create_event_screen.dart';
 import '../../features/events/screens/edit_event_screen.dart';
 import '../../features/events/screens/event_detail_screen.dart';
 import '../../features/events/screens/my_events_screen.dart';
+import '../../features/players/screens/invitations_screen.dart';
+import '../../features/players/screens/players_screen.dart';
 import '../../features/profile/screens/user_profile_screen.dart';
 
 // Keys for navigation
@@ -110,6 +112,16 @@ GoRouter createAppRouter(AuthRepository auth) => GoRouter(
       path: '/notifications',
       parentNavigatorKey: rootNavigatorKey,
       builder: (context, state) => const NotificationsScreen(),
+    ),
+    GoRoute(
+      path: '/players',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) => const PlayersScreen(),
+    ),
+    GoRoute(
+      path: '/invitations',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) => const InvitationsScreen(),
     ),
     GoRoute(
       path: '/admin',

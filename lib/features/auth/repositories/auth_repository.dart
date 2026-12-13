@@ -319,6 +319,19 @@ class AuthRepository extends ChangeNotifier {
       }
     }
 
+    // 公開球友檔案若有建立且暱稱過期，一併同步。
+    try {
+      final profileRef = _firestore
+          .collection('publicProfiles')
+          .doc(updatedUser.id);
+      final profileSnap = await profileRef.get();
+      if (profileSnap.exists && profileSnap.data()?['name'] != name) {
+        stale.add((profileRef, 'name'));
+      }
+    } catch (_) {
+      // 尚未建立或測試未設定 publicProfiles 時略過。
+    }
+
     // 規則用 getAfter 比對暱稱，所以使用者文件要放在第一批；每批最多 500 筆寫入。
     var batch = _firestore.batch()
       ..update(_firestore.collection('users').doc(updatedUser.id), {

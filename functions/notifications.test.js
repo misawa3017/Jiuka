@@ -6,6 +6,9 @@ const {
   removedNotice,
   joinRequestNotice,
   joinReviewedNotice,
+  groupInviteNotice,
+  eventInviteNotice,
+  invitationRespondedNotice,
 } = require('./notifications');
 
 const at = (ms) => ({ toMillis: () => ms });
@@ -53,4 +56,38 @@ test('入隊申請與審核結果的通知內容', () => {
   assert.match(joinRequestNotice(group, '阿德').body, /阿德 申請加入 三重夜貓籃球隊/);
   assert.equal(joinReviewedNotice(group, true).type, 'joinApproved');
   assert.equal(joinReviewedNotice(group, false).type, 'joinRejected');
+});
+
+test('球隊與場次邀約通知與回覆通知內容', () => {
+  const gNotice = groupInviteNotice({ name: '大安匹克球社' }, '小明', '週六早上一起打');
+  assert.equal(gNotice.type, 'groupInvite');
+  assert.match(gNotice.body, /小明 邀請你加入球隊「大安匹克球社」：週六早上一起打/);
+
+  const eNotice = eventInviteNotice(event, '小美');
+  assert.equal(eNotice.type, 'eventInvite');
+  assert.match(eNotice.body, /小美 邀請你參加「週三晚間籃球」/);
+
+  const acceptedGroup = invitationRespondedNotice(
+    { type: 'group', targetTitle: '大安匹克球社', toUserName: '阿凱' },
+    '阿凱',
+    true,
+  );
+  assert.equal(acceptedGroup.type, 'inviteAccepted');
+  assert.match(acceptedGroup.body, /阿凱 已接受邀請，加入「大安匹克球社」/);
+
+  const acceptedEvent = invitationRespondedNotice(
+    { type: 'event', targetTitle: '週三晚間籃球', toUserName: '阿凱' },
+    '阿凱',
+    true,
+  );
+  assert.equal(acceptedEvent.type, 'inviteAccepted');
+  assert.match(acceptedEvent.body, /阿凱 已接受邀請並報名「週三晚間籃球」/);
+
+  const declined = invitationRespondedNotice(
+    { type: 'event', targetTitle: '週三晚間籃球', toUserName: '阿凱' },
+    '阿凱',
+    false,
+  );
+  assert.equal(declined.type, 'inviteDeclined');
+  assert.match(declined.body, /阿凱 這次無法參加「週三晚間籃球」/);
 });

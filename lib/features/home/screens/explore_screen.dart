@@ -10,6 +10,7 @@ import '../../events/repositories/event_repository.dart';
 import '../../events/widgets/event_card.dart';
 import '../../notifications/notifications_screen.dart';
 import '../../notifications/push_service.dart';
+import '../../players/repositories/player_repository.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
@@ -87,12 +88,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
           children: [
             Icon(Icons.sports_basketball, color: theme.colorScheme.primary),
             const SizedBox(width: 8),
-            const Text('揪咖 Jiuka'),
+            const Flexible(
+              child: Text('揪咖 Jiuka', overflow: TextOverflow.ellipsis),
+            ),
           ],
         ),
         actions: [
           if (auth.isAuthenticated) ...[
             NotificationBell(userId: auth.currentUser!.id),
+            IconButton(
+              tooltip: '找球友',
+              onPressed: () => context.push('/players'),
+              icon: const Icon(Icons.person_search_outlined),
+            ),
             IconButton(
               tooltip: '球隊',
               onPressed: () => context.push('/groups'),
@@ -103,25 +111,49 @@ class _ExploreScreenState extends State<ExploreScreen> {
               onPressed: () => context.push('/my-events'),
               icon: const Icon(Icons.event_note_outlined),
             ),
-            PopupMenuButton<String>(
-              tooltip: '帳號',
-              icon: const Icon(Icons.account_circle_outlined),
-              onSelected: (value) => switch (value) {
-                'logout' => _logout(auth),
-                _ => context.push(value),
+            StreamBuilder<int>(
+              stream: context
+                  .read<PlayerRepository>()
+                  .watchPendingIncomingCount(auth.currentUser!.id),
+              builder: (context, snapshot) {
+                final pendingInvites = snapshot.data ?? 0;
+                return PopupMenuButton<String>(
+                  tooltip: '帳號',
+                  icon: Badge(
+                    isLabelVisible: pendingInvites > 0,
+                    label: Text(pendingInvites > 99 ? '99+' : '$pendingInvites'),
+                    child: const Icon(Icons.account_circle_outlined),
+                  ),
+                  onSelected: (value) => switch (value) {
+                    'logout' => _logout(auth),
+                    _ => context.push(value),
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      enabled: false,
+                      child: Text(auth.currentUser?.name ?? ''),
+                    ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: '/profile',
+                      child: Text('個人檔案與興趣'),
+                    ),
+                    PopupMenuItem(
+                      value: '/invitations',
+                      child: Text(
+                        pendingInvites > 0
+                            ? '收到的邀約（$pendingInvites）'
+                            : '收到的邀約',
+                      ),
+                    ),
+                    const PopupMenuItem(value: '/players', child: Text('找球友')),
+                    const PopupMenuItem(value: '/groups', child: Text('球隊')),
+                    if (auth.isAdmin)
+                      const PopupMenuItem(value: '/admin', child: Text('管理後台')),
+                    const PopupMenuItem(value: 'logout', child: Text('登出')),
+                  ],
+                );
               },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  enabled: false,
-                  child: Text(auth.currentUser?.name ?? ''),
-                ),
-                const PopupMenuDivider(),
-                const PopupMenuItem(value: '/profile', child: Text('個人檔案')),
-                const PopupMenuItem(value: '/groups', child: Text('球隊')),
-                if (auth.isAdmin)
-                  const PopupMenuItem(value: '/admin', child: Text('管理後台')),
-                const PopupMenuItem(value: 'logout', child: Text('登出')),
-              ],
             ),
             const SizedBox(width: 8),
           ] else

@@ -104,6 +104,63 @@ service cloud.firestore {
       }
     }
 
+    // 公開球友檔案（不含 Email）：開放搜尋的球友可被其他已登入球友查詢與邀約。
+    match /publicProfiles/{uid} {
+      allow get: if ownAccount(uid)
+        || (googleUser() && resource.data.searchable == true);
+      allow list: if googleUser() && resource.data.searchable == true;
+      allow create: if ownAccount(uid) && validPublicProfile(uid);
+      allow update: if ownAccount(uid)
+        && (
+          validPublicProfile(uid)
+          // 改暱稱時同步公開檔案上的暱稱。
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+            && request.resource.data.name == myName()
+          )
+        );
+      allow delete: if false;
+
+      function validPublicProfile(uid) {
+        let data = request.resource.data;
+        return data.keys().hasAll([
+            'userId', 'name', 'avatarUrl', 'interests', 'city', 'district', 'bio', 'searchable', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'userId', 'name', 'avatarUrl', 'interests', 'city', 'district', 'bio', 'searchable', 'updatedAt'
+          ])
+          && data.userId == uid
+          && data.name == myName()
+          && (data.avatarUrl == null || data.avatarUrl is string)
+          && data.interests is list
+          && data.interests.size() <= 3
+          && ['basketball', 'badminton', 'pickleball'].hasAll(data.interests)
+          && trimmedString(data.city)
+          && data.city.size() <= 20
+          && trimmedString(data.district)
+          && (data.district == '' || (data.city != '' && data.district.matches(data.city + '.+')))
+          && trimmedString(data.bio)
+          && data.bio.size() <= 480
+          && data.searchable is bool
+          && data.updatedAt == request.time;
+      }
+    }
+
+    // 球友邀約（球隊或場次）：建立與接受／婉拒皆由 Cloud Functions 驗證處理；
+    // 只有邀請人或受邀人可讀取，邀請人可取消尚未回覆的邀約。
+    match /invitations/{invitationId} {
+      allow get, list: if googleUser()
+        && (resource.data.toUserId == request.auth.uid
+          || resource.data.fromUserId == request.auth.uid);
+      allow create, delete: if false;
+      allow update: if googleUser()
+        && resource.data.fromUserId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt'])
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.respondedAt == request.time;
+    }
+
     match /groups/{groupId} {
       allow get, list: if googleUser();
       allow create: if googleUser()

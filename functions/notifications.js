@@ -66,11 +66,57 @@ function joinReviewedNotice(group, approved) {
     : { type: 'joinRejected', title: '入隊申請未通過', body: `${name} 這次沒有核准你的申請` };
 }
 
+/** 收到球隊邀約：通知受邀球友。 */
+function groupInviteNotice(group, senderName, message = '') {
+  const name = group?.name || '球隊';
+  const note = message ? `：${message}` : '';
+  return {
+    type: 'groupInvite',
+    title: '收到球隊邀約',
+    body: `${senderName || '有球友'} 邀請你加入球隊「${name}」${note}`,
+  };
+}
+
+/** 收到場次邀約：通知受邀球友。 */
+function eventInviteNotice(event, senderName, message = '') {
+  const title = eventTitle(event);
+  const note = message ? `：${message}` : '';
+  return {
+    type: 'eventInvite',
+    title: '收到場次邀約',
+    body: `${senderName || '有球友'} 邀請你參加「${title}」${note}`,
+  };
+}
+
+/** 受邀球友回覆邀約：通知原邀請人。 */
+function invitationRespondedNotice(invitation, responderName, accepted) {
+  const isGroup = invitation?.type === 'group';
+  const target = invitation?.targetTitle || (isGroup ? '球隊' : '場次');
+  const who = responderName || invitation?.toUserName || '球友';
+  if (accepted) {
+    return {
+      type: 'inviteAccepted',
+      title: isGroup ? '球友已加入球隊' : '球友已接受場次邀約',
+      body: isGroup
+        ? `${who} 已接受邀請，加入「${target}」`
+        : `${who} 已接受邀請並報名「${target}」`,
+    };
+  }
+  return {
+    type: 'inviteDeclined',
+    title: '球友已婉拒邀約',
+    body: `${who} 這次無法參加「${target}」`,
+  };
+}
+
 module.exports = {
   participantChangeNotice,
   eventChangeNotice,
   removedNotice,
   joinRequestNotice,
   joinReviewedNotice,
+  groupInviteNotice,
+  eventInviteNotice,
+  invitationRespondedNotice,
   eventTitle,
 };

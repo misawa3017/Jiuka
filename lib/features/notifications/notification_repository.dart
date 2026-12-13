@@ -10,6 +10,9 @@ class AppNotification {
 
   /// 球隊相關通知（入隊申請、審核結果）連到這個球隊。
   final String groupId;
+
+  /// 球友邀約通知連到邀約收件匣。
+  final String invitationId;
   final bool read;
   final DateTime? createdAt;
 
@@ -20,6 +23,7 @@ class AppNotification {
     required this.body,
     required this.eventId,
     this.groupId = '',
+    this.invitationId = '',
     required this.read,
     this.createdAt,
   });
@@ -33,6 +37,9 @@ class AppNotification {
       body: map['body'] is String ? map['body'] as String : '',
       eventId: map['eventId'] is String ? map['eventId'] as String : '',
       groupId: map['groupId'] is String ? map['groupId'] as String : '',
+      invitationId: map['invitationId'] is String
+          ? map['invitationId'] as String
+          : '',
       read: map['read'] == true,
       createdAt: created is Timestamp ? created.toDate() : null,
     );

@@ -61,6 +61,34 @@ firebase.initializeApp({
 firebase.messaging();
 SW
 
+# 幫 flutter_bootstrap.js 與 main.dart.js 加上這次建置的內容雜湊版本參數，避免瀏覽器讀到舊快取。
+BUILD_HASH="$(python3 -c 'import hashlib; print(hashlib.sha256(open("build/web/main.dart.js", "rb").read()).hexdigest()[:12])')"
+python3 - "$BUILD_HASH" <<'PY'
+import sys
+
+version = sys.argv[1]
+
+index_path = "build/web/index.html"
+index_html = open(index_path, "r", encoding="utf-8").read()
+updated_index = index_html.replace(
+    'src="flutter_bootstrap.js"',
+    f'src="flutter_bootstrap.js?v={version}"',
+)
+if updated_index == index_html:
+    raise SystemExit("錯誤：無法在 build/web/index.html 套用版本參數。")
+open(index_path, "w", encoding="utf-8").write(updated_index)
+
+bootstrap_path = "build/web/flutter_bootstrap.js"
+bootstrap_js = open(bootstrap_path, "r", encoding="utf-8").read()
+updated_bootstrap = bootstrap_js.replace(
+    '"mainJsPath":"main.dart.js"',
+    f'"mainJsPath":"main.dart.js?v={version}"',
+)
+if updated_bootstrap == bootstrap_js:
+    raise SystemExit("錯誤：無法在 build/web/flutter_bootstrap.js 套用版本參數。")
+open(bootstrap_path, "w", encoding="utf-8").write(updated_bootstrap)
+PY
+
 if ! grep -q "$PROJECT_ID" build/web/main.dart.js; then
   echo "錯誤：build 結果沒有包含專案設定。" >&2
   exit 1
@@ -68,4 +96,4 @@ fi
 if [[ -z "${FIREBASE_VAPID_KEY:-}" ]]; then
   echo "提醒：未設定 FIREBASE_VAPID_KEY，這次 build 不含瀏覽器推播（站內通知仍正常）。"
 fi
-echo "完成：build/web 已包含 $PROJECT_ID 的設定。"
+echo "完成：build/web 已包含 $PROJECT_ID 的設定（快取版本：${BUILD_HASH}）。"

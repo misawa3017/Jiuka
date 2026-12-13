@@ -12,6 +12,7 @@ import 'features/groups/repositories/group_repository.dart';
 import 'features/events/repositories/event_repository.dart';
 import 'features/notifications/notification_repository.dart';
 import 'features/notifications/push_service.dart';
+import 'features/players/repositories/player_repository.dart';
 import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
 
@@ -40,6 +41,7 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (_) => EventRepository()),
         Provider(create: (_) => NotificationRepository()),
         Provider(create: (_) => PushService()),
+        Provider(create: (_) => PlayerRepository()),
       ],
       child: const JiukaApp(),
     ),
