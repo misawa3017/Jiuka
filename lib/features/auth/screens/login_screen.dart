@@ -131,6 +131,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             : const Icon(Icons.login),
                         label: Text(auth.isLoading ? '登入中…' : '使用 Google 帳號登入'),
                       ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: () => context.go('/'),
+                        icon: const Icon(Icons.arrow_back, size: 18),
+                        label: const Text('返回首頁'),
+                      ),
                       const SizedBox(height: 12),
                       Text(
                         '瀏覽場次不需登入；發布與報名需要 Google 帳號',
